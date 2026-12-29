@@ -29,6 +29,10 @@ Perform CRUD and query operations using metadata definitions rather than generat
 
 Apply validation rules directly from schema definitions.
 
+### Delete Checks
+
+Find the rows that still point at a record through a foreign key, and which of them would block deleting it (`RecordDependencyChecker`).
+
 ### Relationship Graph Model
 
 Represent and navigate entity relationships through a schema graph.
@@ -43,7 +47,7 @@ Automatically discover:
 * Primary keys
 * Foreign key relationships
 
-and register them within the MDSE schema model.
+and register them within the MDSE schema model (`SchemaRegistryLoader`).
 
 This enables existing databases to be brought under metadata management without manually recreating schema definitions.
 
@@ -84,6 +88,10 @@ git clone https://github.com/Utilitron/mdse.git
 cd mdse
 mvn clean install
 ```
+
+## Using MDSE in a Spring Application
+
+MDSE opens its own connections from the `DataSource` you give it. To make its work part of Spring transactions, wrap the `DataSource` in a `TransactionAwareDataSourceProxy` first.
 
 ## Requirements
 

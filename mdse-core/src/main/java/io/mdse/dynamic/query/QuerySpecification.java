@@ -39,6 +39,9 @@ public class QuerySpecification {
     /**
      * A single filter condition: field + operator + value.
      * Example: new Filter("age", ">=", 18)
+     *
+     * The field must be a column of the table being searched, and the operator must be
+     * one that {@link DynamicQueryExecutor} supports. Anything else is rejected.
      */
     public record Filter(String field, String operator, Object value) {}
     
