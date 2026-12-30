@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Generate code', ~{::section})}">
+<body>
+<section>
+    <h1>Generate code</h1>
+    <p class="hint">Makes a JPA entity class for each table and puts them in a zip file.</p>
+    <p th:if="${tables.empty}" class="empty">No tables yet. <a th:href="@{/schemas/{ws}(ws=${workspaceId})}">Add one first.</a></p>
+    <form th:unless="${tables.empty}" class="card" method="post" th:action="@{/schemas/{ws}/code(ws=${workspaceId})}">
+        <label>Package <input name="packageName" required th:value="${packageName} ?: 'com.example.model'"></label>
+        <fieldset>
+            <legend>Tables</legend>
+            <label class="all"><input type="checkbox" data-all="tableNames" th:checked="${chosen == null}"> All</label>
+            <label th:each="t : ${tables}">
+                <input type="checkbox" name="tableNames" th:value="${t.tableName}" th:checked="${chosen == null or chosen.contains(t.tableName)}">
+                <span th:text="${t.tableName}"></span> <small th:text="${t.columns.size()} + (${t.columns.size() == 1} ? ' column' : ' columns')"></small>
+            </label>
+        </fieldset>
+        <button class="main">Download zip</button>
+    </form>
+</section>
+</body>
+</html>

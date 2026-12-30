@@ -1,0 +1,27 @@
+server:
+  # There is no sign-in, so by default only this computer can reach it.
+  address: ${MDSE_UI_ADDRESS:127.0.0.1}
+  port: ${MDSE_UI_PORT:8090}
+
+spring:
+  application:
+    name: mdse-ui
+  datasource:
+    # Where the designs are kept, relative to the folder you start mdse-ui in
+    url: ${MDSE_UI_DB_URL:jdbc:h2:file:./data/mdse-ui}
+    username: ${MDSE_UI_DB_USERNAME:sa}
+    password: ${MDSE_UI_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+
+mdse:
+  ui:
+    # The names mdse-ui answers to. Anything else is refused, so that a website can't reach it through your browser.
+    allowed-hosts: ${MDSE_UI_ALLOWED_HOSTS:localhost,127.0.0.1,[::1]}
+    # The database that "Import" reads. It is never changed. A read-only user is enough.
+    import:
+      url: ${MDSE_UI_IMPORT_URL:}
+      username: ${MDSE_UI_IMPORT_USERNAME:}
+      password: ${MDSE_UI_IMPORT_PASSWORD:}

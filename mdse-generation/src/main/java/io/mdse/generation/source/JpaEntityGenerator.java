@@ -241,10 +241,10 @@ public class JpaEntityGenerator implements SourceGenerator {
             }
             fieldDecl.append("\n    ");
             
-            // Join column
+            // The column also has a field of its own, and Hibernate accepts only one of them for writing
             if (!rel.getJoinColumns().isEmpty()) {
                 String joinColumn = rel.getJoinColumns().get(0);
-                fieldDecl.append(String.format("@JoinColumn(name = \"%s\")", joinColumn));
+                fieldDecl.append(String.format("@JoinColumn(name = \"%s\", insertable = false, updatable = false)", joinColumn));
                 fieldDecl.append("\n    ");
             }
         } else if (rel.isOneToMany()) {

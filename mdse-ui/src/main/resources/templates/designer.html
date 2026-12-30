@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(${table.tableName}, ~{::section})}">
+<body>
+<section>
+    <h1 th:text="${table.tableName}"></h1>
+    <p class="hint" th:if="${table.description}" th:text="${table.description}"></p>
+    <div class="side">
+        <div>
+            <div id="columns" th:fragment="columns">
+                <p th:if="${columnError}" class="message bad" role="alert" th:text="${columnError}"></p>
+                <p th:if="${table.columns.empty}" class="empty">No columns yet.</p>
+                <div th:unless="${table.columns.empty}" class="scroll">
+                    <table>
+                        <thead><tr><th>Column</th><th>Type</th><th>Key</th><th>Can be empty</th><th>Default</th><th>Comment</th><th></th></tr></thead>
+                        <tbody>
+                        <tr th:each="col : ${table.columns}">
+                            <td th:text="${col.columnName}"></td>
+                            <td><span th:text="${col.dbTypeName}"></span><span th:if="${col.columnSize}" th:text="'(' + ${col.columnSize} + (${col.scale != null and col.scale > 0} ? ', ' + ${col.scale} : '') + ')'"></span></td>
+                            <td th:text="${col.primaryKey ? 'Primary' + (col.autoIncrement ? ', automatic' : '') : (col.autoIncrement ? 'Automatic' : '')}"></td>
+                            <td th:text="${col.nullable ? 'Yes' : 'No'}"></td>
+                            <td th:text="${col.defaultValue}"></td>
+                            <td class="wrap" th:text="${col.description}"></td>
+                            <td class="end">
+                                <form method="post" th:action="@{/schemas/{ws}/tables/{tn}/columns/{cn}/delete(ws=${workspaceId}, tn=${table.tableName}, cn=${col.columnName})}"
+                                      th:data-confirm="'Delete the column ' + ${col.columnName} + '?'">
+                                    <button class="danger" th:aria-label="'Delete ' + ${col.columnName}">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <form class="card" id="add-column" method="post"
+                  th:attr="hx-post=@{/schemas/{ws}/tables/{tn}/columns(ws=${workspaceId}, tn=${table.tableName})}"
+                  hx-target="#columns" hx-swap="outerHTML">
+                <h2>Add a column</h2>
+                <div class="fields">
+                    <label>Name <input name="columnName" required maxlength="63" pattern="[A-Za-z_][A-Za-z0-9_]*" title="Letters, digits and _, not starting with a digit"></label>
+                    <label>Type <select name="sqlType"><option th:each="type : ${types}" th:value="${type.name()}" th:text="${type.name()}"></option></select></label>
+                    <label>Size <small>optional</small> <input name="size" type="number" min="1"></label>
+                    <label>Scale <small>digits after the point</small> <input name="scale" type="number" min="0"></label>
+                    <label>Default <small>optional</small> <input name="defaultValue" placeholder="CURRENT_TIMESTAMP"></label>
+                    <label>Comment <small>optional</small> <input name="comment"></label>
+                </div>
+                <div class="checks">
+                    <label><input type="checkbox" name="primaryKey"> Primary key</label>
+                    <label><input type="checkbox" name="nullable" checked> Can be empty</label>
+                    <label><input type="checkbox" name="autoIncrement"> Numbered automatically</label>
+                </div>
+                <button class="main">Add column</button>
+            </form>
+        </div>
+        <form class="card templates" method="post" th:action="@{/schemas/{ws}/tables/{tn}/templates(ws=${workspaceId}, tn=${table.tableName})}">
+            <h2>Ready-made columns</h2>
+            <h3>Sets</h3>
+            <button th:each="t : ${compositeTemplates}" name="templateName" th:value="${t.name}" th:text="${t.description}"></button>
+            <h3>Single columns</h3>
+            <button th:each="t : ${templates}" name="templateName" th:value="${t.name}">
+                <span th:text="${t.columnName}"></span> <small th:text="${t.sqlType}"></small>
+            </button>
+        </form>
+    </div>
+</section>
+</body>
+</html>

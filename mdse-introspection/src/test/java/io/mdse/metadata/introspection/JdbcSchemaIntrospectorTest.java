@@ -491,6 +491,35 @@ class JdbcSchemaIntrospectorTest {
     class ConfigurationTests {
         
         @Test
+        @DisplayName("Should only list tables that match the name pattern")
+        void testTableNamePattern() throws Exception {
+            ResultSet tables = mock(ResultSet.class);
+            when(metaData.getTables(eq("testdb"), any(), eq("cust%"), any(String[].class))).thenReturn(tables);
+            
+            new JdbcSchemaIntrospector(dataSource, IntrospectionConfig.builder().tableNamePattern("cust%").build())
+                    .introspectAll();
+            
+            verify(tables).next();
+        }
+        
+        @Test
+        @DisplayName("Should mark the columns of the primary key")
+        void testMarksPrimaryKeyColumns() throws Exception {
+            mockTableExists("public", "users", true);
+            mockColumns("public", "users",
+                    new ColumnDef("id", Types.BIGINT, 1, false, null, false),
+                    new ColumnDef("name", Types.VARCHAR, 2, true, null, false));
+            mockPrimaryKey("public", "users", new PrimaryKeyDef("id"));
+            mockForeignKeys("public", "users", List.of());
+            mockIndexes("public", "users", List.of());
+            mockUniqueConstraints("public", "users", List.of());
+            
+            TableSchema table = new JdbcSchemaIntrospector(dataSource).introspectTable("users").orElseThrow();
+            assertThat(table.getColumn("id").isPrimaryKey()).isTrue();
+            assertThat(table.getColumn("name").isPrimaryKey()).isFalse();
+        }
+        
+        @Test
         @DisplayName("Should skip index loading when configured")
         void testSkipIndexes() throws Exception {
             IntrospectionConfig config = IntrospectionConfig.builder()

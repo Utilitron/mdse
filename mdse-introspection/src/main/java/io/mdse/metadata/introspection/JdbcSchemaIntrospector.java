@@ -62,7 +62,8 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
         try (Connection connection = dataSource.getConnection()) {
             DatabaseMetaData metaData = connection.getMetaData();
             
-            try (ResultSet resultSet = metaData.getTables(catalogName, schemaName, "%", config.getTableTypes())) {
+            String namePattern = config.getTableNamePattern() == null ? "%" : config.getTableNamePattern();
+            try (ResultSet resultSet = metaData.getTables(catalogName, schemaName, namePattern, config.getTableTypes())) {
                 
                 while (resultSet.next()) {
                     String tableName = resultSet.getString("TABLE_NAME");
@@ -152,12 +153,10 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
         }
 
         // Load columns (needed for PK and FK references)
-        List<ColumnSchema> columns = loadColumns(metaData, schemaName, tableName);
-        builder.columns(columns);
-
-        // Primary key (also marks columns as primaryKey)
-        PrimaryKeySchema primaryKey = loadPrimaryKey(metaData, schemaName, tableName, columns);
+        PrimaryKeySchema primaryKey = loadPrimaryKey(metaData, schemaName, tableName);
         builder.primaryKey(primaryKey);
+        List<ColumnSchema> columns = markPrimaryKey(loadColumns(metaData, schemaName, tableName), primaryKey);
+        builder.columns(columns);
 
         // Indexes
         if (config.isLoadIndexes()) {
@@ -237,8 +236,8 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
         return builder.build();
     }
 
-    private PrimaryKeySchema loadPrimaryKey(DatabaseMetaData metaData, String schemaName, String tableName,
-                                            List<ColumnSchema> columns) throws SQLException {
+    private PrimaryKeySchema loadPrimaryKey(DatabaseMetaData metaData, String schemaName, String tableName)
+            throws SQLException {
         Map<Integer, String> pkColumns = new TreeMap<>();
         String constraintName = null;
 
@@ -257,20 +256,22 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
 
         List<String> columnNames = new ArrayList<>(pkColumns.values());
 
-        // Mark columns as primary key (optional, but can be useful)
-        for (ColumnSchema col : columns) {
-            if (columnNames.contains(col.getColumnName())) {
-                // In immutable builder, we can't modify existing ColumnSchema.
-                // Instead, we'll rely on the primary key reference in TableSchema.
-                // For now, ignore; we keep the flag out of ColumnSchema as it's redundant.
-            }
-        }
-
         return PrimaryKeySchema.builder()
                 .id(UUID.randomUUID())
                 .constraintName(constraintName)
                 .columnNames(columnNames)
                 .build();
+    }
+    
+    /** Generators only look at the columns, so an entity would have no id without this. */
+    private static List<ColumnSchema> markPrimaryKey(List<ColumnSchema> columns, PrimaryKeySchema primaryKey) {
+        if (primaryKey == null) {
+            return columns;
+        }
+        return columns.stream()
+                .map(column -> primaryKey.getColumnNames().contains(column.getColumnName())
+                        ? column.toBuilder().primaryKey(true).build() : column)
+                .toList();
     }
     
     private List<IndexSchema> loadIndexes(DatabaseMetaData metaData, String schemaName, String tableName) throws SQLException {
