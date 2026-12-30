@@ -13,7 +13,7 @@ header a:hover { text-decoration: underline; }
 nav { display: flex; gap: 20px; }
 .brand { font-weight: 700; font-size: 20px; }
 .workspace { margin-left: auto; color: var(--soft); }
-main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+main { max-width: 1440px; margin: 0 auto; padding: 24px; }
 h1 { font-size: 28px; line-height: 1.2; margin: 0 0 6px; overflow-wrap: anywhere; }
 h2 { font-size: 18px; margin: 0 0 12px; }
 h3 { font-size: 14px; margin: 16px 0 6px; color: var(--soft); }
@@ -26,7 +26,7 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 9px 16px 9px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { color: var(--soft); font-weight: 600; font-size: 14px; }
 td.wrap { white-space: normal; min-width: 140px; }
-td.end { text-align: right; padding-right: 0; }
+td.end { text-align: right; padding: 9px 0 9px 8px; position: sticky; right: 0; background: var(--bg); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 20px; align-items: start; }
 .side { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
