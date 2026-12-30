@@ -17,6 +17,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Executes complex queries with dynamic filters, sorting, and pagination.
@@ -24,6 +26,13 @@ import java.util.List;
  */
 @Slf4j
 public class DynamicQueryExecutor {
+    
+    /**
+     * Operators allowed in filters. The operator becomes part of the SQL text and cannot be
+     * bound as a parameter, so anything outside this list is rejected.
+     */
+    private static final Set<String> ALLOWED_OPERATORS =
+            Set.of("=", "<>", "!=", "<", "<=", ">", ">=", "LIKE", "NOT LIKE");
     
     private final DataSource dataSource;
     private final SchemaRegistry schemaRegistry;
@@ -61,20 +70,7 @@ public class DynamicQueryExecutor {
         StringBuilder sql = new StringBuilder("SELECT * FROM " + schema.getQualifiedName());
         List<Object> params = new ArrayList<>();
         
-        // WHERE with type coercion
-        if (!spec.getFilters().isEmpty()) {
-            sql.append(" WHERE ");
-            for (int i = 0; i < spec.getFilters().size(); i++) {
-                if (i > 0) sql.append(" AND ");
-                QuerySpecification.Filter filter = spec.getFilters().get(i);
-                sql.append(filter.field()).append(" ").append(filter.operator()).append(" ?");
-                
-                // Coerce filter value to appropriate type based on column schema
-                ColumnSchema column = schema.getColumn(filter.field());
-                Object coercedValue = coercionService.coerce(filter.value(), column);
-                params.add(coercedValue);
-            }
-        }
+        appendWhere(sql, params, schema, spec);
         
         // ORDER BY
         if (!spec.getSorts().isEmpty()) {
@@ -82,6 +78,7 @@ public class DynamicQueryExecutor {
             for (int i = 0; i < spec.getSorts().size(); i++) {
                 if (i > 0) sql.append(", ");
                 QuerySpecification.Sort sort = spec.getSorts().get(i);
+                schema.getColumn(sort.field()); // throws if the table has no such column
                 sql.append(sort.field()).append(" ").append(sort.direction().name());
             }
         }
@@ -121,19 +118,7 @@ public class DynamicQueryExecutor {
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM " + schema.getQualifiedName());
         List<Object> params = new ArrayList<>();
         
-        if (!spec.getFilters().isEmpty()) {
-            sql.append(" WHERE ");
-            for (int i = 0; i < spec.getFilters().size(); i++) {
-                if (i > 0) sql.append(" AND ");
-                QuerySpecification.Filter filter = spec.getFilters().get(i);
-                sql.append(filter.field()).append(" ").append(filter.operator()).append(" ?");
-                
-                // Coerce filter value
-                ColumnSchema column = schema.getColumn(filter.field());
-                Object coercedValue = coercionService.coerce(filter.value(), column);
-                params.add(coercedValue);
-            }
-        }
+        appendWhere(sql, params, schema, spec);
         
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
@@ -147,5 +132,31 @@ public class DynamicQueryExecutor {
         } catch (SQLException e) {
             throw new RuntimeException("Count query failed: " + sql, e);
         }
+    }
+    
+    /**
+     * Append the WHERE clause, checking each field and operator and coercing each value
+     * to its column's type.
+     */
+    private void appendWhere(StringBuilder sql, List<Object> params, TableSchema schema, QuerySpecification spec) {
+        String separator = " WHERE ";
+        for (QuerySpecification.Filter filter : spec.getFilters()) {
+            ColumnSchema column = schema.getColumn(filter.field()); // throws if the table has no such column
+            sql.append(separator)
+                    .append(filter.field()).append(" ")
+                    .append(checkedOperator(filter.operator())).append(" ?");
+            params.add(coercionService.coerce(filter.value(), column));
+            separator = " AND ";
+        }
+    }
+    
+    private static String checkedOperator(String operator) {
+        String normalized = operator == null
+                ? ""
+                : operator.trim().replaceAll("\\s+", " ").toUpperCase(Locale.ROOT);
+        if (!ALLOWED_OPERATORS.contains(normalized)) {
+            throw new IllegalArgumentException("Unsupported filter operator: " + operator);
+        }
+        return normalized;
     }
 }

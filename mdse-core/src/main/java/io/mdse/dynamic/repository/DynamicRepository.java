@@ -11,6 +11,7 @@ import io.mdse.metadata.service.CoercionService;
 import io.mdse.metadata.service.FormatterService;
 import io.mdse.metadata.service.ValidationService;
 
+import io.mdse.metadata.validation.ValidationError;
 import io.mdse.metadata.validation.ValidationResult;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -113,15 +114,6 @@ public class DynamicRepository {
         }
     }
     
-    /**
-     * Legacy method for backward compatibility
-     */
-    private void setParameters(PreparedStatement stmt, List<Object> params) throws SQLException {
-        for (int i = 0; i < params.size(); i++) {
-            stmt.setObject(i + 1, params.get(i));
-        }
-    }
-
     /**
      * Find record by primary key
      */
@@ -332,10 +324,12 @@ public class DynamicRepository {
         
         List<String> whereClauses = new ArrayList<>();
         List<Object> params = new ArrayList<>();
+        List<ColumnSchema> columns = new ArrayList<>();
         
         for (Map.Entry<String, Object> entry : criteria.entrySet()) {
             whereClauses.add(entry.getKey() + " = ?");
             params.add(entry.getValue());
+            columns.add(schema.getColumn(entry.getKey()));
         }
 
         String sql = String.format("SELECT COUNT(*) FROM %s WHERE %s", schema.getQualifiedName(), String.join(" AND ", whereClauses));
@@ -343,7 +337,7 @@ public class DynamicRepository {
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
-            setParameters(stmt, params);
+            setParameters(stmt, params, columns);
             try (ResultSet rs = stmt.executeQuery()) {
                 return rs.next() ? rs.getLong(1) : 0L;
             }
@@ -452,13 +446,7 @@ public class DynamicRepository {
     public DynamicRecord update(String tableName, Object id, DynamicRecord record) throws ValidationException {
         TableSchema schema = schemaRegistry.getRequired(tableName);
         
-        if (!schema.hasPrimaryKey()) {
-            throw new IllegalArgumentException("Table " + tableName + " has no primary key");
-        }
-        
-        if (schema.hasCompositePrimaryKey()) {
-            throw new IllegalArgumentException("Use update(tableName, Map<String, Object>, DynamicRecord) for composite keys");
-        }
+        requireSimplePrimaryKey(schema, tableName);
 
         // Validate record before update
         ValidationResult validationResult = validationService.validateRecord(record.getValues(), schema);
@@ -466,14 +454,66 @@ public class DynamicRepository {
             throw new ValidationException("Validation failed for table " + tableName + ": " + validationResult.getErrors());
         }
 
+        writeUpdate(schema, tableName, id, record.getValues());
+        record.resetChangeTracking();
+        return record;
+    }
+    
+    /**
+     * Update only modified fields (uses change tracking)
+     */
+    public DynamicRecord updateModified(String tableName, Object id, DynamicRecord record) {
+        if (!record.isModified()) {
+            log.debug("Record not modified, skipping update");
+            return record;
+        }
+        
+        TableSchema schema = schemaRegistry.getRequired(tableName);
+        requireSimplePrimaryKey(schema, tableName);
+        
+        Map<String, Object> modifiedValues = record.getModifiedValues();
+        validateModified(schema, tableName, record, modifiedValues.keySet());
+        
+        writeUpdate(schema, tableName, id, modifiedValues);
+        record.resetChangeTracking();
+        return record;
+    }
+    
+    private void requireSimplePrimaryKey(TableSchema schema, String tableName) {
+        if (!schema.hasPrimaryKey()) {
+            throw new IllegalArgumentException("Table " + tableName + " has no primary key");
+        }
+        if (schema.hasCompositePrimaryKey()) {
+            throw new IllegalArgumentException("Table " + tableName + " has a composite primary key, which update does not support");
+        }
+    }
+    
+    /**
+     * Validate a partial update. The record may not hold every column, so errors about columns
+     * that are not being written are ignored. Table-level errors always count.
+     */
+    private void validateModified(TableSchema schema, String tableName, DynamicRecord record, Set<String> modifiedColumns) {
+        List<ValidationError> errors = validationService.validateRecord(record.getValues(), schema).getErrors().stream()
+                .filter(error -> error.fieldName() == null
+                        || modifiedColumns.stream().anyMatch(error.fieldName()::equalsIgnoreCase))
+                .toList();
+        if (!errors.isEmpty()) {
+            throw new ValidationException("Validation failed for table " + tableName + ": " + errors);
+        }
+    }
+    
+    /**
+     * Write the given columns to the row with this primary key.
+     */
+    private void writeUpdate(TableSchema schema, String tableName, Object id, Map<String, Object> values) {
         String pkColumn = schema.getPrimaryKey().getColumnNames().get(0);
         List<String> setClauses = new ArrayList<>();
         List<Object> params = new ArrayList<>();
         List<ColumnSchema> columns = new ArrayList<>();
 
-        for (Map.Entry<String, Object> entry : record.getValues().entrySet()) {
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
             String column = entry.getKey();
-            if (column.equals(pkColumn)) continue; // skip PK
+            if (column.equalsIgnoreCase(pkColumn)) continue; // skip PK
             
             setClauses.add(column + " = ?");
             params.add(entry.getValue());
@@ -484,7 +524,7 @@ public class DynamicRepository {
         
         if (setClauses.isEmpty()) {
             log.warn("No columns to update for table {}", tableName);
-            return record;
+            return;
         }
 
         ColumnSchema pkColumnSchema = schema.getColumn(pkColumn);
@@ -505,27 +545,10 @@ public class DynamicRepository {
                 throw new RecordNotFoundException("No record found with id " + id + " in table " + tableName);
             }
 
-            record.resetChangeTracking();
-            
             log.debug("Updated record in {}: id={}", tableName, id);
-            
-            return record;
-            
         } catch (SQLException e) {
             throw new RepositoryException("Failed to update record", e);
         }
-    }
-    
-    /**
-     * Update only modified fields (uses change tracking)
-     */
-    public DynamicRecord updateModified(String tableName, Object id, DynamicRecord record) {
-        if (!record.isModified()) {
-            log.debug("Record not modified, skipping update");
-            return record;
-        }
-        
-        return update(tableName, id, record);
     }
     
     /**
