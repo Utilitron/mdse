@@ -7,11 +7,12 @@
     <parent>
         <groupId>io.github.utilitron</groupId>
         <artifactId>mdse-parent</artifactId>
-        <version>1.0-SNAPSHOT</version>
+        <version>1.0.0</version>
     </parent>
 
     <artifactId>mdse-spring-boot-starter</artifactId>
-    <name>MDSE Spring Boot Starter – sets MDSE up in a Spring Boot application</name>
+    <name>MDSE Spring Boot Starter</name>
+    <description>Sets MDSE up in a Spring Boot application</description>
 
     <dependencies>
         <dependency>
