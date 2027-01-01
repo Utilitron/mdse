@@ -3,6 +3,7 @@ package io.mdse.dynamic.repository;
 import io.mdse.dynamic.exception.RecordNotFoundException;
 import io.mdse.dynamic.exception.RepositoryException;
 import io.mdse.dynamic.model.DynamicRecord;
+import io.mdse.dynamic.sql.SqlNames;
 import io.mdse.metadata.exception.ValidationException;
 import io.mdse.metadata.registry.SchemaRegistry;
 import io.mdse.metadata.schema.ColumnSchema;
@@ -32,6 +33,7 @@ public class DynamicRepository {
     
     private final DataSource dataSource;
     private final SchemaRegistry schemaRegistry;
+    private final SqlNames names;
     
     @Getter
     private final CoercionService coercionService;
@@ -51,6 +53,7 @@ public class DynamicRepository {
             FormatterService formatterService) {
         this.dataSource = dataSource;
         this.schemaRegistry = schemaRegistry;
+        this.names = new SqlNames(dataSource);
         this.coercionService = coercionService;
         this.validationService = validationService;
         this.formatterService = formatterService;
@@ -128,7 +131,7 @@ public class DynamicRepository {
         }
 
         String pkColumn = schema.getPrimaryKey().getColumnNames().get(0);
-        String sql = String.format("SELECT * FROM %s WHERE %s = ?", schema.getQualifiedName(), pkColumn);
+        String sql = String.format("SELECT * FROM %s WHERE %s = ?", names.table(schema), names.column(schema, pkColumn));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -168,14 +171,14 @@ public class DynamicRepository {
             if (!pkValues.containsKey(pkColumn)) {
                 throw new IllegalArgumentException("Missing primary key value for column: " + pkColumn);
             }
-            whereClauses.add(pkColumn + " = ?");
+            whereClauses.add(names.column(schema, pkColumn) + " = ?");
             params.add(pkValues.get(pkColumn));
             
             ColumnSchema column = schema.getColumn(pkColumn);
             columns.add(column);
         }
 
-        String sql = String.format("SELECT * FROM %s WHERE %s", schema.getQualifiedName(), String.join(" AND ", whereClauses));
+        String sql = String.format("SELECT * FROM %s WHERE %s", names.table(schema), String.join(" AND ", whereClauses));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -198,7 +201,7 @@ public class DynamicRepository {
      */
     public List<DynamicRecord> findAll(String tableName) {
         TableSchema schema = schemaRegistry.getRequired(tableName);
-        String sql = "SELECT * FROM " + schema.getQualifiedName();
+        String sql = "SELECT * FROM " + names.table(schema);
 
         try (Connection conn = dataSource.getConnection();
              Statement stmt = conn.createStatement();
@@ -218,7 +221,7 @@ public class DynamicRepository {
         
         int offset = page * size;
         // SQL limit/offset syntax – works for H2, PostgreSQL, MySQL, etc.
-        String sql = String.format("SELECT * FROM %s LIMIT ? OFFSET ?", schema.getQualifiedName());
+        String sql = String.format("SELECT * FROM %s LIMIT ? OFFSET ?", names.table(schema));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -241,7 +244,7 @@ public class DynamicRepository {
         
         ColumnSchema column = schema.getColumn(columnName);
         
-        String sql = String.format("SELECT * FROM %s WHERE %s = ?", schema.getQualifiedName(), columnName);
+        String sql = String.format("SELECT * FROM %s WHERE %s = ?", names.table(schema), names.column(schema, columnName));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -274,14 +277,14 @@ public class DynamicRepository {
         
         for (Map.Entry<String, Object> entry : criteria.entrySet()) {
             String columnName = entry.getKey();
-            whereClauses.add(columnName + " = ?");
+            whereClauses.add(names.column(schema, columnName) + " = ?");
             params.add(entry.getValue());
             
             ColumnSchema column = schema.getColumn(columnName);
             columns.add(column);
         }
 
-        String sql = String.format("SELECT * FROM %s WHERE %s", schema.getQualifiedName(), String.join(" AND ", whereClauses));
+        String sql = String.format("SELECT * FROM %s WHERE %s", names.table(schema), String.join(" AND ", whereClauses));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -300,7 +303,7 @@ public class DynamicRepository {
      */
     public long count(String tableName) {
         TableSchema schema = schemaRegistry.getRequired(tableName);
-        String sql = "SELECT COUNT(*) FROM " + schema.getQualifiedName();
+        String sql = "SELECT COUNT(*) FROM " + names.table(schema);
 
         try (Connection conn = dataSource.getConnection();
              Statement stmt = conn.createStatement();
@@ -327,12 +330,12 @@ public class DynamicRepository {
         List<ColumnSchema> columns = new ArrayList<>();
         
         for (Map.Entry<String, Object> entry : criteria.entrySet()) {
-            whereClauses.add(entry.getKey() + " = ?");
+            whereClauses.add(names.column(schema, entry.getKey()) + " = ?");
             params.add(entry.getValue());
             columns.add(schema.getColumn(entry.getKey()));
         }
 
-        String sql = String.format("SELECT COUNT(*) FROM %s WHERE %s", schema.getQualifiedName(), String.join(" AND ", whereClauses));
+        String sql = String.format("SELECT COUNT(*) FROM %s WHERE %s", names.table(schema), String.join(" AND ", whereClauses));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -379,7 +382,7 @@ public class DynamicRepository {
                 continue;
             }
             
-            columns.add(columnName);
+            columns.add(names.column(schema, columnName));
             placeholders.add("?");
             values.add(entry.getValue());
             if (columnSchema != null) {
@@ -392,7 +395,7 @@ public class DynamicRepository {
         }
 
         String sql = String.format("INSERT INTO %s (%s) VALUES (%s)",
-                schema.getQualifiedName(),
+                names.table(schema),
                 String.join(", ", columns),
                 String.join(", ", placeholders));
 
@@ -515,7 +518,7 @@ public class DynamicRepository {
             String column = entry.getKey();
             if (column.equalsIgnoreCase(pkColumn)) continue; // skip PK
             
-            setClauses.add(column + " = ?");
+            setClauses.add(names.column(schema, column) + " = ?");
             params.add(entry.getValue());
             
             ColumnSchema columnSchema = schema.getColumn(column);
@@ -532,9 +535,9 @@ public class DynamicRepository {
         params.add(id);
 
         String sql = String.format("UPDATE %s SET %s WHERE %s = ?",
-                schema.getQualifiedName(),
+                names.table(schema),
                 String.join(", ", setClauses),
-                pkColumn);
+                names.column(schema, pkColumn));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -565,7 +568,7 @@ public class DynamicRepository {
         }
 
         String pkColumn = schema.getPrimaryKey().getColumnNames().get(0);
-        String sql = String.format("DELETE FROM %s WHERE %s = ?", schema.getQualifiedName(), pkColumn);
+        String sql = String.format("DELETE FROM %s WHERE %s = ?", names.table(schema), names.column(schema, pkColumn));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -604,14 +607,14 @@ public class DynamicRepository {
             if (!pkValues.containsKey(pkColumn)) {
                 throw new IllegalArgumentException("Missing primary key value for column: " + pkColumn);
             }
-            whereClauses.add(pkColumn + " = ?");
+            whereClauses.add(names.column(schema, pkColumn) + " = ?");
             params.add(pkValues.get(pkColumn));
             
             ColumnSchema column = schema.getColumn(pkColumn);
             columns.add(column);
         }
 
-        String sql = String.format("DELETE FROM %s WHERE %s", schema.getQualifiedName(), String.join(" AND ", whereClauses));
+        String sql = String.format("DELETE FROM %s WHERE %s", names.table(schema), String.join(" AND ", whereClauses));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -645,14 +648,14 @@ public class DynamicRepository {
         
         for (Map.Entry<String, Object> entry : criteria.entrySet()) {
             String columnName = entry.getKey();
-            whereClauses.add(columnName + " = ?");
+            whereClauses.add(names.column(schema, columnName) + " = ?");
             params.add(entry.getValue());
             
             ColumnSchema column = schema.getColumn(columnName);
             columns.add(column);
         }
 
-        String sql = String.format("DELETE FROM %s WHERE %s", schema.getQualifiedName(), String.join(" AND ", whereClauses));
+        String sql = String.format("DELETE FROM %s WHERE %s", names.table(schema), String.join(" AND ", whereClauses));
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {

@@ -2,6 +2,7 @@ package io.mdse.dynamic.query;
 
 import io.mdse.dynamic.model.DynamicRecord;
 import io.mdse.dynamic.repository.DynamicRepository;
+import io.mdse.dynamic.sql.SqlNames;
 import io.mdse.metadata.registry.SchemaRegistry;
 import io.mdse.metadata.schema.ColumnSchema;
 import io.mdse.metadata.schema.TableSchema;
@@ -38,6 +39,7 @@ public class DynamicQueryExecutor {
     private final SchemaRegistry schemaRegistry;
     private final DynamicRepository repository;
     private final CoercionService coercionService;
+    private final SqlNames names;
     
     /**
      * Constructor without CoercionService (for backward compatibility)
@@ -59,6 +61,7 @@ public class DynamicQueryExecutor {
         this.schemaRegistry = schemaRegistry;
         this.repository = repository;
         this.coercionService = coercionService;
+        this.names = new SqlNames(dataSource);
     }
     
     /**
@@ -67,7 +70,7 @@ public class DynamicQueryExecutor {
      */
     public List<DynamicRecord> search(String tableName, QuerySpecification spec) {
         TableSchema schema = schemaRegistry.getRequired(tableName);
-        StringBuilder sql = new StringBuilder("SELECT * FROM " + schema.getQualifiedName());
+        StringBuilder sql = new StringBuilder("SELECT * FROM " + names.table(schema));
         List<Object> params = new ArrayList<>();
         
         appendWhere(sql, params, schema, spec);
@@ -79,7 +82,7 @@ public class DynamicQueryExecutor {
                 if (i > 0) sql.append(", ");
                 QuerySpecification.Sort sort = spec.getSorts().get(i);
                 schema.getColumn(sort.field()); // throws if the table has no such column
-                sql.append(sort.field()).append(" ").append(sort.direction().name());
+                sql.append(names.column(schema, sort.field())).append(" ").append(sort.direction().name());
             }
         }
         
@@ -115,7 +118,7 @@ public class DynamicQueryExecutor {
      */
     public long count(String tableName, QuerySpecification spec) {
         TableSchema schema = schemaRegistry.getRequired(tableName);
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM " + schema.getQualifiedName());
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM " + names.table(schema));
         List<Object> params = new ArrayList<>();
         
         appendWhere(sql, params, schema, spec);
@@ -143,7 +146,7 @@ public class DynamicQueryExecutor {
         for (QuerySpecification.Filter filter : spec.getFilters()) {
             ColumnSchema column = schema.getColumn(filter.field()); // throws if the table has no such column
             sql.append(separator)
-                    .append(filter.field()).append(" ")
+                    .append(names.column(schema, filter.field())).append(" ")
                     .append(checkedOperator(filter.operator())).append(" ?");
             params.add(coercionService.coerce(filter.value(), column));
             separator = " AND ";

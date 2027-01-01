@@ -1,5 +1,6 @@
 package io.mdse.metadata.introspection;
 
+import io.mdse.dynamic.sql.SqlNames;
 import io.mdse.metadata.schema.*;
 
 import lombok.extern.slf4j.Slf4j;
@@ -434,7 +435,7 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
     }
 
     private long estimateRowCount(String schemaName, String tableName) {
-        String sql = "SELECT COUNT(*) FROM " + qualify(schemaName, tableName);
+        String sql = "SELECT COUNT(*) FROM " + new SqlNames(dataSource).join(schemaName, tableName);
         try (Connection conn = dataSource.getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
@@ -445,10 +446,6 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
             log.debug("Failed to estimate row count for {}.{}", schemaName, tableName, e);
         }
         return -1L;
-    }
-
-    private String qualify(String schema, String table) {
-        return (schema != null ? schema + "." : "") + table;
     }
 
     private TableType mapTableType(String dbType) {
