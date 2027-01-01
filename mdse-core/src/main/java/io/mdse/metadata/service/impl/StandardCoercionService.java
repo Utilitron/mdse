@@ -149,6 +149,9 @@ public class StandardCoercionService implements CoercionService {
         // LocalDateTime
         registerCoercer("java.time.LocalDateTime", this::coerceToLocalDateTime);
         
+        // Date, which is what JDBC reports for a DATE column
+        registerCoercer("java.sql.Date", this::coerceToSqlDate);
+        
         // Timestamp
         registerCoercer("java.sql.Timestamp", this::coerceToTimestamp);
     }
@@ -249,6 +252,16 @@ public class StandardCoercionService implements CoercionService {
         throw new CoercionException("Cannot coerce " + value.getClass() + " to LocalDate");
     }
     
+    private Object coerceToSqlDate(Object value, ColumnSchema column) {
+        if (value instanceof java.sql.Date) {
+            return value;
+        }
+        if (value instanceof Timestamp timestamp) {
+            return java.sql.Date.valueOf(timestamp.toLocalDateTime().toLocalDate());
+        }
+        return java.sql.Date.valueOf((LocalDate) coerceToLocalDate(value, column));
+    }
+    
     private Object coerceToLocalDateTime(Object value, ColumnSchema column) {
         if (value instanceof LocalDateTime) {
             return value;
@@ -278,8 +291,9 @@ public class StandardCoercionService implements CoercionService {
         }
         if (value instanceof String str) {
             try {
-                return Timestamp.valueOf(str.trim());
-            } catch (IllegalArgumentException e) {
+                String text = str.trim();
+                return text.indexOf('T') > 0 ? Timestamp.valueOf(LocalDateTime.parse(text)) : Timestamp.valueOf(text);
+            } catch (IllegalArgumentException | DateTimeParseException e) {
                 throw new CoercionException("Cannot convert '" + str + "' to Timestamp", e);
             }
         }
