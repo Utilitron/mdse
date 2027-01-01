@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Tables', ~{::section})}">
+<body>
+<section>
+    <h1>Tables</h1>
+    <p class="hint">These are designs. Changing one doesn't change a database.</p>
+    <p th:if="${tables.empty}" class="empty">No tables yet. Add one, or import them from a database.</p>
+    <div th:unless="${tables.empty}" class="scroll">
+        <table>
+            <thead><tr><th>Name</th><th>Schema</th><th>Columns</th><th>Type</th><th></th></tr></thead>
+            <tbody>
+            <tr th:each="t : ${tables}">
+                <td><a th:href="@{/schemas/{ws}/tables/{tn}(ws=${workspaceId}, tn=${t.tableName})}" th:text="${t.tableName}"></a></td>
+                <td th:text="${t.schemaName}"></td>
+                <td th:text="${t.columns.size()}"></td>
+                <td th:text="${t.tableType}"></td>
+                <td class="end">
+                    <form method="post" th:action="@{/schemas/{ws}/tables/{tn}/delete(ws=${workspaceId}, tn=${t.tableName})}"
+                          th:data-confirm="'Delete the design of ' + ${t.tableName} + '?'">
+                        <button class="danger" th:aria-label="'Delete ' + ${t.tableName}">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="two">
+        <form class="card" method="post" th:action="@{/schemas/{ws}/tables(ws=${workspaceId})}">
+            <h2>Add a table</h2>
+            <label>Name <input name="tableName" required maxlength="63" pattern="[A-Za-z_][A-Za-z0-9_]*" title="Letters, digits and _, not starting with a digit"></label>
+            <label>Schema <small>optional</small> <input name="schemaName" maxlength="63"></label>
+            <label>Description <small>optional</small> <input name="description" maxlength="500"></label>
+            <button class="main">Add</button>
+        </form>
+        <form class="card" method="post" th:action="@{/schemas/{ws}/import(ws=${workspaceId})}">
+            <h2>Import from a database</h2>
+            <th:block th:if="${importFrom.set}">
+                <p>Copies the structure of the tables in <code th:text="${importFrom.displayName()}"></code>. The database isn't changed.</p>
+                <label>Only tables named <small>optional, % stands for anything</small> <input name="tablePattern" placeholder="customer%"></label>
+                <button class="main">Import</button>
+            </th:block>
+            <p th:unless="${importFrom.set}">Set <code>MDSE_UI_IMPORT_URL</code> to the address of a database, such as <code>jdbc:postgresql://localhost/shop</code>, and start mdse-ui again.</p>
+        </form>
+    </div>
+</section>
+</body>
+</html>

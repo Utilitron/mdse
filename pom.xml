@@ -20,6 +20,8 @@
     <modules>
         <module>mdse-core</module>
         <module>mdse-introspection</module>
+        <module>mdse-generation</module>
+        <module>mdse-ui</module>
     </modules>
 
     <properties>

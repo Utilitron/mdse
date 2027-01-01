@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Not possible', ~{::section})}">
+<body>
+<section>
+    <h1>That didn't work</h1>
+    <p th:text="${message != null and message != '' and message != 'No message available' ? message : 'Error ' + status}"></p>
+    <p><a th:href="@{/}">Back to the tables</a></p>
+</section>
+</body>
+</html>

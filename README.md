@@ -71,11 +71,29 @@ Database metadata discovery and registration including:
 * Metadata extraction
 * Schema registration services
 
+### mdse-generation
+
+Writes JPA entity source code from table schemas, and can compile and load it.
+
+### mdse-ui
+
+A table designer in the browser. It is an app of its own, and the other modules don't need it.
+
+```bash
+mvn install
+java -jar mdse-ui/target/mdse-ui-1.0-SNAPSHOT.jar
+```
+
+Then open http://localhost:8090. You can design tables column by column or from ready-made sets, import the structure of existing tables, and download JPA entities. Designs are kept in a `data` folder where you start it. Changing one never changes a database.
+
+* **Import:** set `MDSE_UI_IMPORT_URL`, `MDSE_UI_IMPORT_USERNAME` and `MDSE_UI_IMPORT_PASSWORD`. The drivers for H2, PostgreSQL, MariaDB and SQL Server are included.
+* **Safety:** there is no sign-in, so only your own computer can reach it. Think twice before changing `MDSE_UI_ADDRESS` and `MDSE_UI_ALLOWED_HOSTS`.
+* `MDSE_UI_PORT` changes the port.
+
 ## Future Direction
 
 The project is designed to serve as the foundation for additional metadata-driven tooling, including:
 
-* Code generation
 * Project scaffolding
 * API generation
 
