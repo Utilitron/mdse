@@ -2,8 +2,8 @@ package io.mdse.metadata.validation;
 
 import io.mdse.metadata.schema.ColumnSchema;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -12,7 +12,7 @@ import java.util.regex.PatternSyntaxException;
  */
 public class PatternValidator implements ConstraintValidator {
     
-    private final Map<String, Pattern> patternCache = new HashMap<>();
+    private final Map<String, Pattern> patternCache = new ConcurrentHashMap<>();
     
     @Override
     public boolean supports(ColumnSchema column) {

@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
  *
  * Generated classes include:
  * - @Entity and @Table annotations
- * - @Id and @GeneratedValue for primary keys
+ * - @Id and @GeneratedValue for primary keys, and an @IdClass for keys of several columns
  * - @Column annotations with constraints
  * - @ManyToOne and @OneToMany for relationships
  * - Standard getters/setters
@@ -42,9 +42,6 @@ public class JpaEntityGenerator implements SourceGenerator {
         // Generate entity class
         String entitySource = generateEntityClass(descriptor);
         sources.put(descriptor.getFullyQualifiedName(), entitySource);
-        
-        // TODO: If composite primary key, generate @IdClass or @Embeddable
-        // For now, skip composite key generation
         
         return sources;
     }
@@ -86,6 +83,10 @@ public class JpaEntityGenerator implements SourceGenerator {
         // toString
         source.append(generateToString(descriptor));
         
+        if (descriptor.hasCompositePrimaryKey()) {
+            source.append(generateKeyClass(descriptor));
+        }
+        
         source.append("}\n");
         
         return source.toString();
@@ -111,6 +112,14 @@ public class JpaEntityGenerator implements SourceGenerator {
         
         if (descriptor.getFields().stream().anyMatch(f -> f.getType().contains("BigDecimal"))) {
             imports.append("import java.math.BigDecimal;\n");
+        }
+        
+        descriptor.getRequiredImports().stream()
+                .filter(type -> !type.startsWith("java.time") && !type.equals("java.sql.Timestamp") && !type.contains("BigDecimal"))
+                .forEach(type -> imports.append("import ").append(type).append(";\n"));
+        
+        if (descriptor.hasCompositePrimaryKey()) {
+            imports.append("import java.io.Serializable;\n");
         }
         
         if (descriptor.hasRelationships() && !descriptor.getOneToManyRelationships().isEmpty()) {
@@ -154,6 +163,10 @@ public class JpaEntityGenerator implements SourceGenerator {
                     descriptor.getTableName(), descriptor.getSchemaName()));
         } else {
             decl.append(String.format("@Table(name = \"%s\")\n", descriptor.getTableName()));
+        }
+        
+        if (descriptor.hasCompositePrimaryKey()) {
+            decl.append("@IdClass(").append(descriptor.getClassName()).append(".PrimaryKey.class)\n");
         }
         
         decl.append("public class ").append(descriptor.getClassName()).append(" {\n");
@@ -214,6 +227,11 @@ public class JpaEntityGenerator implements SourceGenerator {
             columnAnnotation.append(", length = ").append(field.getMaxLength());
         }
         
+        // The database fills it, and refuses a value from anyone else
+        if (field.isGenerated() && !field.isPrimaryKey()) {
+            columnAnnotation.append(", insertable = false, updatable = false");
+        }
+        
         columnAnnotation.append(")");
         fieldDecl.append(columnAnnotation).append("\n    ");
         
@@ -242,10 +260,11 @@ public class JpaEntityGenerator implements SourceGenerator {
             fieldDecl.append("\n    ");
             
             // The column also has a field of its own, and Hibernate accepts only one of them for writing
-            if (!rel.getJoinColumns().isEmpty()) {
-                String joinColumn = rel.getJoinColumns().get(0);
-                fieldDecl.append(String.format("@JoinColumn(name = \"%s\", insertable = false, updatable = false)", joinColumn));
-                fieldDecl.append("\n    ");
+            for (int i = 0; i < rel.getJoinColumns().size(); i++) {
+                String referenced = i < rel.getReferencedColumns().size()
+                        ? ", referencedColumnName = \"" + rel.getReferencedColumns().get(i) + "\"" : "";
+                fieldDecl.append("@JoinColumn(name = \"").append(rel.getJoinColumns().get(i)).append("\"")
+                        .append(referenced).append(", insertable = false, updatable = false)\n    ");
             }
         } else if (rel.isOneToMany()) {
             fieldDecl.append("@OneToMany");
@@ -429,6 +448,28 @@ public class JpaEntityGenerator implements SourceGenerator {
         equals.append("    }\n");
         
         return equals.toString();
+    }
+    
+    /** JPA identifies a row by an object of this class when the primary key has several columns. */
+    private String generateKeyClass(EntityDescriptor descriptor) {
+        var fields = descriptor.getPrimaryKeyFields();
+        StringBuilder key = new StringBuilder("\n    public static class PrimaryKey implements Serializable {\n");
+        for (FieldDescriptor field : fields) {
+            key.append("        private ").append(field.getSimpleType()).append(" ").append(field.getName()).append(";\n");
+        }
+        key.append("\n        public PrimaryKey() {\n        }\n\n        public PrimaryKey(")
+                .append(fields.stream().map(f -> f.getSimpleType() + " " + f.getName()).collect(Collectors.joining(", ")))
+                .append(") {\n");
+        for (FieldDescriptor field : fields) {
+            key.append("            this.").append(field.getName()).append(" = ").append(field.getName()).append(";\n");
+        }
+        return key.append("        }\n\n        @Override\n        public boolean equals(Object o) {\n")
+                .append("            return o instanceof PrimaryKey that && ")
+                .append(fields.stream().map(f -> "Objects.equals(" + f.getName() + ", that." + f.getName() + ")")
+                        .collect(Collectors.joining(" && ")))
+                .append(";\n        }\n\n        @Override\n        public int hashCode() {\n            return Objects.hash(")
+                .append(fields.stream().map(FieldDescriptor::getName).collect(Collectors.joining(", ")))
+                .append(");\n        }\n    }\n").toString();
     }
     
     private String generateToString(EntityDescriptor descriptor) {

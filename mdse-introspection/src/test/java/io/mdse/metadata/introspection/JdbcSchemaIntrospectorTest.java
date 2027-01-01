@@ -122,6 +122,8 @@ class JdbcSchemaIntrospectorTest {
         
         AtomicInteger rowIndex = mockRows(columnsRs, rows);
         
+        when(columnsRs.getString("TABLE_SCHEM")).thenReturn(schema);
+        when(columnsRs.getString("TABLE_NAME")).thenReturn(table);
         when(columnsRs.getString("COLUMN_NAME")).thenAnswer(inv -> (String) rows.get(rowIndex.get()).get("COLUMN_NAME"));
         when(columnsRs.getInt("DATA_TYPE")).thenAnswer(inv -> (int) rows.get(rowIndex.get()).get("DATA_TYPE"));
         when(columnsRs.getInt("ORDINAL_POSITION")).thenAnswer(inv -> (int) rows.get(rowIndex.get()).get("ORDINAL_POSITION"));
@@ -249,6 +251,8 @@ class JdbcSchemaIntrospectorTest {
         when(metaData.getTables(eq("testdb"), eq(schema), eq(table), isNull())).thenReturn(tableRs);
         when(tableRs.next()).thenReturn(exists);
         if (exists) {
+            when(tableRs.getString("TABLE_SCHEM")).thenReturn(schema);
+            when(tableRs.getString("TABLE_NAME")).thenReturn(table);
             when(tableRs.getString("TABLE_TYPE")).thenReturn("TABLE");
             when(tableRs.getString("REMARKS")).thenReturn(null);
         }

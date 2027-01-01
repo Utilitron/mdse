@@ -135,7 +135,7 @@ class DynamicQueryExecutorTest {
         
         verify(connection).prepareStatement("SELECT * FROM " + QUALIFIED_NAME + " LIMIT ? OFFSET ?");
         verify(preparedStatement).setObject(1, 10);
-        verify(preparedStatement).setObject(2, 20);
+        verify(preparedStatement).setObject(2, 20L);
     }
     
     @Test
@@ -153,7 +153,7 @@ class DynamicQueryExecutorTest {
         verify(connection).prepareStatement("SELECT * FROM " + QUALIFIED_NAME + " WHERE active = ? ORDER BY id ASC LIMIT ? OFFSET ?");
         verify(preparedStatement).setObject(1, true);
         verify(preparedStatement).setObject(2, 5);
-        verify(preparedStatement).setObject(3, 0);
+        verify(preparedStatement).setObject(3, 0L);
     }
     
     @Test

@@ -21,6 +21,7 @@ import javax.sql.DataSource;
 
 import java.sql.*;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * Dynamic repository that works without concrete entity classes.
@@ -214,20 +215,26 @@ public class DynamicRepository {
     }
     
     /**
-     * Find records with pagination
+     * Find one page of records, in the order of the primary key
+     *
+     * @param page page number, starting at 0
      */
     public List<DynamicRecord> findAll(String tableName, int page, int size) {
         TableSchema schema = schemaRegistry.getRequired(tableName);
         
-        int offset = page * size;
+        // Without an order, a row could be on two pages or on none
+        String order = schema.hasPrimaryKey()
+                ? schema.getPrimaryKey().getColumnNames().stream().map(column -> names.column(schema, column))
+                        .collect(Collectors.joining(", ", " ORDER BY ", ""))
+                : "";
         // SQL limit/offset syntax – works for H2, PostgreSQL, MySQL, etc.
-        String sql = String.format("SELECT * FROM %s LIMIT ? OFFSET ?", names.table(schema));
+        String sql = "SELECT * FROM " + names.table(schema) + order + " LIMIT ? OFFSET ?";
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, size);
-            stmt.setInt(2, offset);
+            stmt.setLong(2, (long) page * size);
             try (ResultSet rs = stmt.executeQuery()) {
                 return mapResultSetToRecords(rs, schema);
             }
@@ -237,32 +244,18 @@ public class DynamicRepository {
     }
     
     /**
-     * Find records where a single column equals a value
+     * Find records where a single column equals a value, or has none if the value is null
      */
     public List<DynamicRecord> findByColumn(String tableName, String columnName, Object value) {
         TableSchema schema = schemaRegistry.getRequired(tableName);
         
-        ColumnSchema column = schema.getColumn(columnName);
+        schema.getColumn(columnName); // throws if the table has no such column
         
-        String sql = String.format("SELECT * FROM %s WHERE %s = ?", names.table(schema), names.column(schema, columnName));
-
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            // Coerce value to correct type
-            Object coercedValue = coercionService.coerce(value, column);
-            stmt.setObject(1, coercedValue);
-            
-            try (ResultSet rs = stmt.executeQuery()) {
-                return mapResultSetToRecords(rs, schema);
-            }
-        } catch (SQLException e) {
-            throw new RepositoryException("Failed to find records by column", e);
-        }
+        return findByColumns(tableName, Collections.singletonMap(columnName, value));
     }
     
     /**
-     * Find records matching multiple column criteria
+     * Find records matching multiple column criteria. A null value finds the rows without a value.
      */
     public List<DynamicRecord> findByColumns(String tableName, Map<String, Object> criteria) {
         if (criteria.isEmpty()) {
@@ -271,25 +264,14 @@ public class DynamicRepository {
         
         TableSchema schema = schemaRegistry.getRequired(tableName);
         
-        List<String> whereClauses = new ArrayList<>();
-        List<Object> params = new ArrayList<>();
-        List<ColumnSchema> columns = new ArrayList<>();
-        
-        for (Map.Entry<String, Object> entry : criteria.entrySet()) {
-            String columnName = entry.getKey();
-            whereClauses.add(names.column(schema, columnName) + " = ?");
-            params.add(entry.getValue());
-            
-            ColumnSchema column = schema.getColumn(columnName);
-            columns.add(column);
-        }
+        Criteria where = new Criteria(schema, criteria);
 
-        String sql = String.format("SELECT * FROM %s WHERE %s", names.table(schema), String.join(" AND ", whereClauses));
+        String sql = String.format("SELECT * FROM %s WHERE %s", names.table(schema), where.sql());
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
-            setParameters(stmt, params, columns);
+            setParameters(stmt, where.params, where.columns);
             try (ResultSet rs = stmt.executeQuery()) {
                 return mapResultSetToRecords(rs, schema);
             }
@@ -325,22 +307,14 @@ public class DynamicRepository {
             return count(tableName);
         }
         
-        List<String> whereClauses = new ArrayList<>();
-        List<Object> params = new ArrayList<>();
-        List<ColumnSchema> columns = new ArrayList<>();
-        
-        for (Map.Entry<String, Object> entry : criteria.entrySet()) {
-            whereClauses.add(names.column(schema, entry.getKey()) + " = ?");
-            params.add(entry.getValue());
-            columns.add(schema.getColumn(entry.getKey()));
-        }
+        Criteria where = new Criteria(schema, criteria);
 
-        String sql = String.format("SELECT COUNT(*) FROM %s WHERE %s", names.table(schema), String.join(" AND ", whereClauses));
+        String sql = String.format("SELECT COUNT(*) FROM %s WHERE %s", names.table(schema), where.sql());
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
-            setParameters(stmt, params, columns);
+            setParameters(stmt, where.params, where.columns);
             try (ResultSet rs = stmt.executeQuery()) {
                 return rs.next() ? rs.getLong(1) : 0L;
             }
@@ -354,6 +328,13 @@ public class DynamicRepository {
      */
     public boolean exists(String tableName, Object id) {
         return findById(tableName, id).isPresent();
+    }
+    
+    /**
+     * Check if a record exists by composite primary key
+     */
+    public boolean exists(String tableName, Map<String, Object> pkValues) {
+        return findById(tableName, pkValues).isPresent();
     }
     
     /**
@@ -378,16 +359,14 @@ public class DynamicRepository {
             
             // Skip auto-generated columns
             ColumnSchema columnSchema = schema.getColumn(columnName);
-            if (columnSchema != null && columnSchema.isAutoIncrement()) {
+            if (columnSchema.isAutoIncrement() || columnSchema.isGenerated()) {
                 continue;
             }
             
             columns.add(names.column(schema, columnName));
             placeholders.add("?");
             values.add(entry.getValue());
-            if (columnSchema != null) {
-                columnSchemas.add(columnSchema);
-            }
+            columnSchemas.add(columnSchema);
         }
         
         if (columns.isEmpty()) {
@@ -399,20 +378,23 @@ public class DynamicRepository {
                 String.join(", ", columns),
                 String.join(", ", placeholders));
 
+        // Asked for by name. Otherwise a database may return other columns first, such as one with a default value
+        String[] keyColumns = schema.hasPrimaryKey() && !schema.hasCompositePrimaryKey()
+                ? new String[]{schema.getColumn(schema.getPrimaryKey().getColumnNames().get(0)).getColumnName()}
+                : new String[0];
+        
         try (Connection conn = dataSource.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+             PreparedStatement stmt = keyColumns.length == 0
+                     ? conn.prepareStatement(sql) : conn.prepareStatement(sql, keyColumns)) {
 
             setParameters(stmt, values, columnSchemas);
             stmt.executeUpdate();
             
-            // Handle auto-generated keys
-            try (ResultSet generatedKeys = stmt.getGeneratedKeys()) {
-                if (generatedKeys.next() && schema.hasPrimaryKey()) {
-                    List<String> pkColumns = schema.getPrimaryKey().getColumnNames();
-                    if (pkColumns.size() == 1) {
-                        String pkColumn = pkColumns.get(0);
-                        Object generatedId = generatedKeys.getObject(1);
-                        record.setValue(pkColumn, generatedId);
+            if (keyColumns.length == 1) {
+                try (ResultSet generatedKeys = stmt.getGeneratedKeys()) {
+                    Object key = generatedKeys.next() ? generatedKeys.getObject(1) : null;
+                    if (key != null) {
+                        record.setValue(keyColumns[0], coercionService.coerce(key, schema.getColumn(keyColumns[0])));
                     }
                 }
             }
@@ -516,12 +498,12 @@ public class DynamicRepository {
 
         for (Map.Entry<String, Object> entry : values.entrySet()) {
             String column = entry.getKey();
-            if (column.equalsIgnoreCase(pkColumn)) continue; // skip PK
+            ColumnSchema columnSchema = schema.getColumn(column);
+            if (column.equalsIgnoreCase(pkColumn) || columnSchema.isGenerated()) continue;
             
             setClauses.add(names.column(schema, column) + " = ?");
             params.add(entry.getValue());
             
-            ColumnSchema columnSchema = schema.getColumn(column);
             columns.add(columnSchema);
         }
         
@@ -642,30 +624,45 @@ public class DynamicRepository {
             throw new IllegalArgumentException("Cannot delete all records without criteria");
         }
         
-        List<String> whereClauses = new ArrayList<>();
-        List<Object> params = new ArrayList<>();
-        List<ColumnSchema> columns = new ArrayList<>();
-        
-        for (Map.Entry<String, Object> entry : criteria.entrySet()) {
-            String columnName = entry.getKey();
-            whereClauses.add(names.column(schema, columnName) + " = ?");
-            params.add(entry.getValue());
-            
-            ColumnSchema column = schema.getColumn(columnName);
-            columns.add(column);
-        }
+        Criteria where = new Criteria(schema, criteria);
 
-        String sql = String.format("DELETE FROM %s WHERE %s", names.table(schema), String.join(" AND ", whereClauses));
+        String sql = String.format("DELETE FROM %s WHERE %s", names.table(schema), where.sql());
 
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
-            setParameters(stmt, params, columns);
+            setParameters(stmt, where.params, where.columns);
             int affected = stmt.executeUpdate();
             log.debug("Deleted {} records from {}", affected, tableName);
             return affected;
         } catch (SQLException e) {
             throw new RepositoryException("Failed to delete records by columns", e);
+        }
+    }
+    
+    /** The WHERE clause for columns that have to equal a value, or have none if the value is null. */
+    private final class Criteria {
+        
+        private final List<String> clauses = new ArrayList<>();
+        private final List<Object> params = new ArrayList<>();
+        private final List<ColumnSchema> columns = new ArrayList<>();
+        
+        private Criteria(TableSchema schema, Map<String, Object> values) {
+            values.forEach((name, value) -> {
+                ColumnSchema column = schema.getColumn(name);
+                String sqlName = names.column(schema, name);
+                if (value == null) {
+                    clauses.add(sqlName + " IS NULL");
+                } else {
+                    clauses.add(sqlName + " = ?");
+                    params.add(value);
+                    columns.add(column);
+                }
+            });
+        }
+        
+        private String sql() {
+            return String.join(" AND ", clauses);
         }
     }
 }

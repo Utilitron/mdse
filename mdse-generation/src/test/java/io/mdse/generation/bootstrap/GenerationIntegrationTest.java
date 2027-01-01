@@ -125,14 +125,14 @@ class GenerationIntegrationTest {
         
         assertThat(session.getDescriptors()).hasSize(4);
         assertThat(session.getGeneratedClassNames()).contains(
-                "com.test.entities.Customers",
-                "com.test.entities.Orders",
-                "com.test.entities.Products",
-                "com.test.entities.OrderItems"
+                "com.test.entities.Customer",
+                "com.test.entities.Order",
+                "com.test.entities.Product",
+                "com.test.entities.OrderItem"
         );
         
         // Verify relationships
-        EntityDescriptor orderDescriptor = session.findDescriptor("Orders").orElseThrow();
+        EntityDescriptor orderDescriptor = session.findDescriptor("Order").orElseThrow();
         assertThat(orderDescriptor.hasRelationships()).isTrue();
         assertThat(orderDescriptor.getRelationships()).hasSizeGreaterThan(0);
     }
@@ -214,7 +214,7 @@ class GenerationIntegrationTest {
         EntityDescriptor descriptor = session.findDescriptorByTable("products").orElseThrow();
         
         assertThat(descriptor.getTableName()).isEqualTo("PRODUCTS");
-        assertThat(descriptor.getClassName()).isEqualTo("Products");
+        assertThat(descriptor.getClassName()).isEqualTo("Product");
     }
     
     @Test
