@@ -12,7 +12,10 @@ import lombok.Value;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -171,7 +174,8 @@ public class EntityDescriptor {
      * Build EntityDescriptor from TableSchema
      */
     public static EntityDescriptor from(TableSchema schema, String packageName) {
-        String className = toClassName(schema.getTableName());
+        String className = JavaNames.type(schema.getTableName());
+        List<FieldDescriptor> fields = schema.getColumns().stream().map(FieldDescriptor::from).toList();
         
         return EntityDescriptor.builder()
                 .packageName(packageName)
@@ -180,13 +184,9 @@ public class EntityDescriptor {
                 .tableName(schema.getTableName())
                 .schemaName(schema.getSchemaName())
                 .catalogName(schema.getCatalogName())
-                .fields(schema.getColumns().stream()
-                        .map(FieldDescriptor::from)
-                        .toList())
+                .fields(fields)
                 .relationships(schema.getForeignKeys() != null
-                        ? schema.getForeignKeys().stream()
-                        .map(fk -> buildRelationship(fk, packageName))
-                        .toList()
+                        ? buildRelationships(schema.getForeignKeys(), fields, packageName)
                         : List.of())
                 .schemaHash(computeSchemaHash(schema))
                 .description(schema.getDescription())
@@ -195,44 +195,33 @@ public class EntityDescriptor {
     }
     
     /**
-     * Convert table name to Java class name
-     * Examples:
-     * - "users" -> "User"
-     * - "order_items" -> "OrderItem"
-     * - "product_categories" -> "ProductCategory"
+     * Build relationship descriptors, each with a field name of its own. Two foreign keys to one table,
+     * such as created_by and updated_by, are named after their columns.
      */
-    private static String toClassName(String tableName) {
-        // Remove trailing 's' for plural tables (heuristic)
-        String singular = tableName.endsWith("s") && tableName.length() > 1
-                ? tableName.substring(0, tableName.length() - 1)
-                : tableName;
+    private static List<RelationshipDescriptor> buildRelationships(
+            List<ForeignKeySchema> foreignKeys, List<FieldDescriptor> fields, String packageName) {
         
-        // Convert to PascalCase
-        StringBuilder result = new StringBuilder();
-        boolean capitalizeNext = true;
-        
-        for (char c : singular.toCharArray()) {
-            if (c == '_' || c == '-') {
-                capitalizeNext = true;
-            } else if (capitalizeNext) {
-                result.append(Character.toUpperCase(c));
-                capitalizeNext = false;
-            } else {
-                result.append(Character.toLowerCase(c));
+        Set<String> used = fields.stream().map(FieldDescriptor::getName).collect(Collectors.toCollection(HashSet::new));
+        List<RelationshipDescriptor> relationships = new ArrayList<>();
+        for (ForeignKeySchema fk : foreignKeys) {
+            boolean onlyOne = foreignKeys.stream()
+                    .filter(other -> other.getReferencedTable().equalsIgnoreCase(fk.getReferencedTable())).count() == 1;
+            String base = onlyOne || fk.getSourceColumns().size() != 1
+                    ? toFieldName(fk.getReferencedTable())
+                    : JavaNames.field(fk.getSourceColumns().get(0).replaceFirst("(?i)_id$", ""));
+            String name = base;
+            for (int i = 1; !used.add(name); i++) {
+                name = base + "Ref" + (i == 1 ? "" : i);
             }
+            relationships.add(buildRelationship(fk, name, packageName));
         }
-        
-        return result.toString();
+        return relationships;
     }
     
-    /**
-     * Build relationship descriptor from foreign key
-     */
     private static RelationshipDescriptor buildRelationship(
-            ForeignKeySchema fk, String packageName) {
+            ForeignKeySchema fk, String fieldName, String packageName) {
         
-        String targetClassName = toClassName(fk.getReferencedTable());
-        String fieldName = toFieldName(fk.getReferencedTable());
+        String targetClassName = JavaNames.type(fk.getReferencedTable());
         
         return RelationshipDescriptor.builder()
                 .name(fieldName)
@@ -250,8 +239,8 @@ public class EntityDescriptor {
     }
     
     private static String toFieldName(String tableName) {
-        String className = toClassName(tableName);
-        return Character.toLowerCase(className.charAt(0)) + className.substring(1);
+        String className = JavaNames.type(tableName);
+        return JavaNames.field(Character.toLowerCase(className.charAt(0)) + className.substring(1));
     }
     
     private static ReferentialAction mapReferentialAction(ReferentialAction action) {

@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,8 +29,8 @@ public class SchemaRegistry {
      * Overwrites any existing schema with the same table name or qualified name.
      */
     public void register(TableSchema schema) {
-        String tableKey = schema.getTableName().toLowerCase();
-        String qualifiedKey = schema.getQualifiedName().toLowerCase();
+        String tableKey = schema.getTableName().toLowerCase(Locale.ROOT);
+        String qualifiedKey = schema.getQualifiedName().toLowerCase(Locale.ROOT);
         byTableName.put(tableKey, schema);
         byQualifiedName.put(qualifiedKey, schema);
         log.debug("Registered schema: {}", schema.getQualifiedName());
@@ -41,19 +42,19 @@ public class SchemaRegistry {
      * @return true if a schema was removed
      */
     public boolean unregister(String name) {
-        String key = name.toLowerCase();
+        String key = name.toLowerCase(Locale.ROOT);
         // Try table name first
         TableSchema removed = byTableName.remove(key);
         if (removed != null) {
             // Also remove by its qualified name
-            byQualifiedName.remove(removed.getQualifiedName().toLowerCase());
+            byQualifiedName.remove(removed.getQualifiedName().toLowerCase(Locale.ROOT));
             log.debug("Unregistered schema: {}", removed.getQualifiedName());
             return true;
         }
         // Try qualified name
         removed = byQualifiedName.remove(key);
         if (removed != null) {
-            byTableName.remove(removed.getTableName().toLowerCase());
+            byTableName.remove(removed.getTableName().toLowerCase(Locale.ROOT));
             log.debug("Unregistered schema: {}", removed.getQualifiedName());
             return true;
         }
@@ -64,7 +65,7 @@ public class SchemaRegistry {
      * Retrieve a schema by name (simple or qualified). Case‑insensitive.
      */
     public Optional<TableSchema> get(String name) {
-        String key = name.toLowerCase();
+        String key = name.toLowerCase(Locale.ROOT);
         TableSchema schema = byTableName.get(key);
         if (schema == null) {
             schema = byQualifiedName.get(key);

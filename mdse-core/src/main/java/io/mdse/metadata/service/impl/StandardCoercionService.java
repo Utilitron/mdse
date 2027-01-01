@@ -7,12 +7,19 @@ import io.mdse.metadata.service.CoercionService;
 import io.mdse.metadata.coercion.TypeCoercer;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.sql.Blob;
+import java.sql.Clob;
+import java.sql.SQLException;
+import java.sql.Time;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -122,7 +129,11 @@ public class StandardCoercionService implements CoercionService {
     
     private void registerBuiltInCoercers() {
         // String
-        registerCoercer("java.lang.String", (value, column) -> String.valueOf(value));
+        registerCoercer("java.lang.String", this::coerceToString);
+        
+        // Small integers, which JDBC drivers return as Integer
+        registerCoercer("java.lang.Short", (value, column) -> (short) toWholeNumber(value, "Short", Short.MIN_VALUE, Short.MAX_VALUE));
+        registerCoercer("java.lang.Byte", (value, column) -> (byte) toWholeNumber(value, "Byte", Byte.MIN_VALUE, Byte.MAX_VALUE));
         
         // Integers
         registerCoercer("java.lang.Integer", this::coerceToInteger);
@@ -135,6 +146,10 @@ public class StandardCoercionService implements CoercionService {
         // Doubles
         registerCoercer("java.lang.Double", this::coerceToDouble);
         registerCoercer("double", this::coerceToDouble);
+        
+        // Floats
+        registerCoercer("java.lang.Float", (value, column) ->
+                value instanceof Float ? value : ((Double) coerceToDouble(value, column)).floatValue());
         
         // Booleans
         registerCoercer("java.lang.Boolean", this::coerceToBoolean);
@@ -152,36 +167,96 @@ public class StandardCoercionService implements CoercionService {
         // Date, which is what JDBC reports for a DATE column
         registerCoercer("java.sql.Date", this::coerceToSqlDate);
         
+        // Time
+        registerCoercer("java.sql.Time", this::coerceToSqlTime);
+        
         // Timestamp
         registerCoercer("java.sql.Timestamp", this::coerceToTimestamp);
+        
+        // UUID
+        registerCoercer("java.util.UUID", this::coerceToUuid);
+        
+        // Binary data
+        registerCoercer("[B", this::coerceToBytes);
     }
     
     private Object coerceToInteger(Object value, ColumnSchema column) {
-        if (value instanceof Number num) {
-            return num.intValue();
-        }
-        if (value instanceof String str) {
-            try {
-                return Integer.parseInt(str.trim());
-            } catch (NumberFormatException e) {
-                throw new CoercionException("Cannot convert '" + str + "' to Integer", e);
-            }
-        }
-        throw new CoercionException("Cannot coerce " + value.getClass() + " to Integer");
+        return (int) toWholeNumber(value, "Integer", Integer.MIN_VALUE, Integer.MAX_VALUE);
     }
     
     private Object coerceToLong(Object value, ColumnSchema column) {
-        if (value instanceof Number num) {
-            return num.longValue();
+        return toWholeNumber(value, "Long", Long.MIN_VALUE, Long.MAX_VALUE);
+    }
+    
+    /** Rejects numbers that don't fit. Cut off, an id could become the id of another row. */
+    private static long toWholeNumber(Object value, String type, long min, long max) {
+        if (!(value instanceof Number) && !(value instanceof String)) {
+            throw new CoercionException("Cannot coerce " + value.getClass() + " to " + type);
+        }
+        try {
+            long number = value instanceof String str
+                    ? Long.parseLong(str.trim())
+                    : new BigDecimal(value.toString()).longValueExact();
+            if (number >= min && number <= max) {
+                return number;
+            }
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new CoercionException("Cannot convert '" + value + "' to " + type, e);
+        }
+        throw new CoercionException("Cannot convert '" + value + "' to " + type);
+    }
+    
+    private Object coerceToString(Object value, ColumnSchema column) {
+        if (value instanceof Clob clob) {
+            try {
+                return clob.getSubString(1, Math.toIntExact(clob.length()));
+            } catch (SQLException e) {
+                throw new CoercionException("Cannot read the text", e);
+            }
+        }
+        return String.valueOf(value);
+    }
+    
+    private Object coerceToBytes(Object value, ColumnSchema column) {
+        if (value instanceof byte[]) {
+            return value;
+        }
+        if (value instanceof Blob blob) {
+            try {
+                return blob.getBytes(1, Math.toIntExact(blob.length()));
+            } catch (SQLException e) {
+                throw new CoercionException("Cannot read the binary data", e);
+            }
+        }
+        throw new CoercionException("Cannot coerce " + value.getClass() + " to byte[]");
+    }
+    
+    private Object coerceToUuid(Object value, ColumnSchema column) {
+        if (value instanceof UUID) {
+            return value;
+        }
+        try {
+            return UUID.fromString(value.toString().trim());
+        } catch (IllegalArgumentException e) {
+            throw new CoercionException("Cannot convert '" + value + "' to UUID", e);
+        }
+    }
+    
+    private Object coerceToSqlTime(Object value, ColumnSchema column) {
+        if (value instanceof Time) {
+            return value;
+        }
+        if (value instanceof LocalTime time) {
+            return Time.valueOf(time);
         }
         if (value instanceof String str) {
             try {
-                return Long.parseLong(str.trim());
-            } catch (NumberFormatException e) {
-                throw new CoercionException("Cannot convert '" + str + "' to Long", e);
+                return Time.valueOf(LocalTime.parse(str.trim()));
+            } catch (DateTimeParseException e) {
+                throw new CoercionException("Cannot convert '" + str + "' to Time", e);
             }
         }
-        throw new CoercionException("Cannot coerce " + value.getClass() + " to Long");
+        throw new CoercionException("Cannot coerce " + value.getClass() + " to Time");
     }
     
     private Object coerceToDouble(Object value, ColumnSchema column) {
@@ -221,6 +296,12 @@ public class StandardCoercionService implements CoercionService {
     private Object coerceToBigDecimal(Object value, ColumnSchema column) {
         if (value instanceof BigDecimal) {
             return value;
+        }
+        if (value instanceof BigInteger integer) {
+            return new BigDecimal(integer);
+        }
+        if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
+            return BigDecimal.valueOf(((Number) value).longValue()); // a double has too few digits for a large long
         }
         if (value instanceof Number num) {
             return BigDecimal.valueOf(num.doubleValue());

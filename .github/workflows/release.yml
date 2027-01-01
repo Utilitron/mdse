@@ -1,0 +1,58 @@
+name: Upload release to Maven Central
+
+# Started by hand on the release tag. It also drafts the GitHub release. The upload stays private at central.sonatype.com
+# until someone presses Publish there. See RELEASING.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Started on a release tag
+        run: '[[ "$GITHUB_REF" == refs/tags/v* ]] || { echo "::error::Start this workflow on a tag such as v1.0.0"; exit 1; }'
+
+  test:
+    needs: tag
+    uses: ./.github/workflows/test.yml
+
+  upload:
+    needs: test
+    runs-on: ubuntu-24.04
+    environment: maven-central
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+      - name: Sign and upload
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: mvn -B -ntp clean deploy -Prelease,central
+
+  # Stays a draft until someone publishes it
+  github-release:
+    needs: upload
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: mvn -B -ntp package -DskipTests
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes mdse-ui/target/mdse-ui-*.jar

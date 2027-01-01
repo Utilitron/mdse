@@ -53,7 +53,10 @@ class EntityDescriptorTest {
         assertTableConvertsTo("user_accounts", "UserAccount");
         assertTableConvertsTo("order_items", "OrderItem");
         assertTableConvertsTo("products", "Product");
-        assertTableConvertsTo("customer_addresses", "CustomerAddresse"); // Removes trailing 's'
+        assertTableConvertsTo("customer_addresses", "CustomerAddress");
+        assertTableConvertsTo("product_categories", "ProductCategory");
+        assertTableConvertsTo("order_status", "OrderStatus");
+        assertTableConvertsTo("2024 sales", "_2024Sale");
     }
     
     private void assertTableConvertsTo(String tableName, String expectedClassName) {
@@ -191,6 +194,9 @@ class FieldDescriptorTest {
         assertColumnConvertsTo("first_name", "firstName");
         assertColumnConvertsTo("EMAIL_ADDRESS", "emailAddress");
         assertColumnConvertsTo("created-at", "createdAt");
+        assertColumnConvertsTo("firstName", "firstName");
+        assertColumnConvertsTo("2nd name", "_2ndName");
+        assertColumnConvertsTo("class", "class_");
     }
     
     private void assertColumnConvertsTo(String columnName, String expectedFieldName) {

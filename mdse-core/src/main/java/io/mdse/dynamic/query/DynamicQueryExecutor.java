@@ -1,5 +1,6 @@
 package io.mdse.dynamic.query;
 
+import io.mdse.dynamic.exception.RepositoryException;
 import io.mdse.dynamic.model.DynamicRecord;
 import io.mdse.dynamic.repository.DynamicRepository;
 import io.mdse.dynamic.sql.SqlNames;
@@ -8,8 +9,6 @@ import io.mdse.metadata.schema.ColumnSchema;
 import io.mdse.metadata.schema.TableSchema;
 import io.mdse.metadata.service.CoercionService;
 import io.mdse.metadata.service.impl.StandardCoercionService;
-
-import lombok.extern.slf4j.Slf4j;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -25,7 +24,6 @@ import java.util.Set;
  * Executes complex queries with dynamic filters, sorting, and pagination.
  * Used alongside DynamicRepository for advanced search scenarios.
  */
-@Slf4j
 public class DynamicQueryExecutor {
     
     /**
@@ -88,9 +86,19 @@ public class DynamicQueryExecutor {
         
         // Pagination (LIMIT / OFFSET)
         if (spec.getPage() != null && spec.getSize() != null) {
+            // Rows that sort the same have no fixed order, and could be on two pages or on none
+            if (schema.hasPrimaryKey()) {
+                String separator = spec.getSorts().isEmpty() ? " ORDER BY " : ", ";
+                for (String key : schema.getPrimaryKey().getColumnNames()) {
+                    if (spec.getSorts().stream().noneMatch(sort -> sort.field().equalsIgnoreCase(key))) {
+                        sql.append(separator).append(names.column(schema, key));
+                        separator = ", ";
+                    }
+                }
+            }
             sql.append(" LIMIT ? OFFSET ?");
             params.add(spec.getSize());
-            params.add(spec.getPage() * spec.getSize());
+            params.add((long) spec.getPage() * spec.getSize());
         }
         
         try (Connection conn = dataSource.getConnection();
@@ -108,8 +116,7 @@ public class DynamicQueryExecutor {
                 return results;
             }
         } catch (SQLException e) {
-            log.error("Query failed: {}", sql, e);
-            throw new RuntimeException("Query failed: " + sql, e);
+            throw new RepositoryException("Query failed: " + sql, e);
         }
     }
     
@@ -133,7 +140,7 @@ public class DynamicQueryExecutor {
                 return resultSet.next() ? resultSet.getLong(1) : 0L;
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Count query failed: " + sql, e);
+            throw new RepositoryException("Count query failed: " + sql, e);
         }
     }
     
@@ -145,11 +152,17 @@ public class DynamicQueryExecutor {
         String separator = " WHERE ";
         for (QuerySpecification.Filter filter : spec.getFilters()) {
             ColumnSchema column = schema.getColumn(filter.field()); // throws if the table has no such column
-            sql.append(separator)
-                    .append(names.column(schema, filter.field())).append(" ")
-                    .append(checkedOperator(filter.operator())).append(" ?");
-            params.add(coercionService.coerce(filter.value(), column));
+            String operator = checkedOperator(filter.operator());
+            sql.append(separator).append(names.column(schema, filter.field())).append(" ");
             separator = " AND ";
+            if (filter.value() == null && operator.equals("=")) {
+                sql.append("IS NULL");
+            } else if (filter.value() == null && (operator.equals("<>") || operator.equals("!="))) {
+                sql.append("IS NOT NULL");
+            } else {
+                sql.append(operator).append(" ?");
+                params.add(coercionService.coerce(filter.value(), column));
+            }
         }
     }
     

@@ -7,11 +7,17 @@
     <parent>
         <groupId>io.github.utilitron</groupId>
         <artifactId>mdse-parent</artifactId>
-        <version>1.0-SNAPSHOT</version>
+        <version>1.0.0</version>
     </parent>
 
     <artifactId>mdse-ui</artifactId>
-    <name>MDSE UI – table designer in the browser</name>
+    <name>MDSE UI</name>
+    <description>A table designer in the browser. An application, downloaded from GitHub rather than Maven Central</description>
+
+    <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <skipPublishing>true</skipPublishing>
+    </properties>
 
     <dependencies>
         <dependency>

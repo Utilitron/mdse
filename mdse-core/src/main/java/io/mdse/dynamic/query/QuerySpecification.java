@@ -42,6 +42,7 @@ public class QuerySpecification {
      *
      * The field must be a column of the table being searched, and the operator must be
      * one that {@link DynamicQueryExecutor} supports. Anything else is rejected.
+     * With a null value, "=" finds the rows without a value, and "<>" those with one.
      */
     public record Filter(String field, String operator, Object value) {}
     

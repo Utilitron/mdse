@@ -73,7 +73,7 @@ Database metadata discovery and registration including:
 
 ### mdse-generation
 
-Writes JPA entity source code from table schemas, and can compile and load it.
+Writes JPA entity source code from table schemas, and can compile and load it. Compiling needs a JDK and doesn't work from inside a packaged Spring Boot jar; writing the source code does.
 
 ### mdse-spring-boot-starter
 
@@ -83,9 +83,10 @@ Sets MDSE up in a Spring Boot application. The other modules don't need Spring.
 
 A table designer in the browser. It is an app of its own, and the other modules don't need it.
 
+Download `mdse-ui-1.0.0.jar` from the [latest release](https://github.com/Utilitron/mdse/releases/latest) and start it:
+
 ```bash
-mvn install
-java -jar mdse-ui/target/mdse-ui-1.0-SNAPSHOT.jar
+java -jar mdse-ui-1.0.0.jar
 ```
 
 Then open http://localhost:8090. You can design tables column by column or from ready-made sets, import the structure of existing tables, and download JPA entities. Designs are kept in a `data` folder where you start it. Changing one never changes a database.
@@ -119,7 +120,7 @@ Add the starter. It needs Spring Boot 4 and a database set up with `spring.datas
 <dependency>
     <groupId>io.github.utilitron</groupId>
     <artifactId>mdse-spring-boot-starter</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <version>1.0.0</version>
 </dependency>
 ```
 
@@ -134,12 +135,29 @@ MDSE can reach every table and column, including password hashes. Never pass a t
 
 ### Without Spring Boot
 
+```xml
+<dependency>
+    <groupId>io.github.utilitron</groupId>
+    <artifactId>mdse-introspection</artifactId>
+    <version>1.0.0</version>
+</dependency>
+```
+
+```java
+SchemaRegistry registry = new SchemaRegistry();
+new SchemaRegistryLoader(new JdbcSchemaIntrospector(dataSource), registry).load();
+
+DynamicRepository repository = new DynamicRepository(dataSource, registry, new StandardCoercionService(),
+        new StandardValidationService(), new StandardFormatterService());
+DynamicRecord customer = repository.insert("customers", Map.of("name", "Ada"));
+```
+
 MDSE opens its own connections from the `DataSource` you give it. In a Spring application, wrap the `DataSource` in a `TransactionAwareDataSourceProxy` to make MDSE's work part of Spring transactions.
 
 ## Requirements
 
 * Java 17+
-* Maven 3.9+
+* A database with a JDBC driver. MDSE is tested on H2 and PostgreSQL. Reading page by page uses `LIMIT` and `OFFSET`, which SQL Server and Oracle don't have.
 
 ## Status
 

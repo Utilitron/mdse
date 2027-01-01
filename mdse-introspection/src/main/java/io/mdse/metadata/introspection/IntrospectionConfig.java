@@ -24,7 +24,6 @@ public class IntrospectionConfig {
             .loadForeignKeys(true)
             .loadUniqueConstraints(true)
             .estimateRowCounts(false)
-            .includeSystemTables(false)
             .includeViews(true)
             .build();
     
@@ -37,7 +36,6 @@ public class IntrospectionConfig {
             .loadForeignKeys(false)
             .loadUniqueConstraints(false)
             .estimateRowCounts(false)
-            .includeSystemTables(false)
             .includeViews(false)
             .build();
     
@@ -50,7 +48,6 @@ public class IntrospectionConfig {
             .loadForeignKeys(true)
             .loadUniqueConstraints(true)
             .estimateRowCounts(true)
-            .includeSystemTables(false)
             .includeViews(true)
             .build();
     
@@ -85,13 +82,7 @@ public class IntrospectionConfig {
     private boolean estimateRowCounts = false;
     
     /**
-     * Whether to include system tables
-     */
-    @Builder.Default
-    private boolean includeSystemTables = false;
-    
-    /**
-     * Whether to include views
+     * Whether to include views. If not, the view types in tableTypes are ignored.
      */
     @Builder.Default
     private boolean includeViews = true;
@@ -102,17 +93,7 @@ public class IntrospectionConfig {
     private String tableNamePattern;
     
     /**
-     * Schema name pattern (SQL LIKE pattern)
-     */
-    private String schemaNamePattern;
-    
-    /**
-     * Column name pattern for filtering columns
-     */
-    private String columnNamePattern;
-    
-    /**
-     * Maximum number of tables to introspect (for testing/limiting)
+     * Maximum number of tables to introspect, or null for all
      */
     private Integer maxTables;
 }

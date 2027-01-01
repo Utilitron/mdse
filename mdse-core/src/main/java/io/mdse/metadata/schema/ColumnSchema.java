@@ -181,7 +181,7 @@ public class ColumnSchema {
      * Check if this column is required (NOT NULL with no default)
      */
     public boolean isRequired() {
-        return !nullable && !autoIncrement && defaultValue == null;
+        return !nullable && !autoIncrement && !generated && defaultValue == null;
     }
     
     /**

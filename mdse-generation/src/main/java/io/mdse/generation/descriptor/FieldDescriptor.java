@@ -131,6 +131,9 @@ public class FieldDescriptor {
      */
     public String getSimpleType() {
         String declType = getDeclarationType();
+        if (declType.equals("[B")) {
+            return "byte[]"; // the class name that the JVM has for it
+        }
         int lastDot = declType.lastIndexOf('.');
         return lastDot >= 0 ? declType.substring(lastDot + 1) : declType;
     }
@@ -164,7 +167,7 @@ public class FieldDescriptor {
      */
     public static FieldDescriptor from(ColumnSchema column) {
         return FieldDescriptor.builder()
-                .name(toJavaFieldName(column.getEffectiveFieldName()))
+                .name(JavaNames.field(column.getEffectiveFieldName()))
                 .type(mapJavaType(column))
                 .boxedType(getBoxedType(column))
                 .columnName(column.getColumnName())
@@ -186,25 +189,6 @@ public class FieldDescriptor {
                 .description(column.getDescription())
                 .sourceColumn(column)
                 .build();
-    }
-    
-    private static String toJavaFieldName(String fieldName) {
-        // Convert snake_case or kebab-case to camelCase
-        StringBuilder result = new StringBuilder();
-        boolean capitalizeNext = false;
-        
-        for (char c : fieldName.toCharArray()) {
-            if (c == '_' || c == '-') {
-                capitalizeNext = true;
-            } else if (capitalizeNext) {
-                result.append(Character.toUpperCase(c));
-                capitalizeNext = false;
-            } else {
-                result.append(Character.toLowerCase(c));
-            }
-        }
-        
-        return result.toString();
     }
     
     private static String mapJavaType(ColumnSchema column) {

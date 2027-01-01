@@ -75,7 +75,7 @@ class DynamicRepositoryTest {
         
         lenient().when(dataSource.getConnection()).thenReturn(connection);
         lenient().when(connection.prepareStatement(anyString())).thenReturn(preparedStatement);
-        lenient().when(connection.prepareStatement(anyString(), anyInt())).thenReturn(preparedStatement);
+        lenient().when(connection.prepareStatement(anyString(), any(String[].class))).thenReturn(preparedStatement);
         lenient().when(connection.createStatement()).thenReturn(statement);
         lenient().when(preparedStatement.executeQuery()).thenReturn(resultSet);
         lenient().when(statement.executeQuery(anyString())).thenReturn(resultSet);

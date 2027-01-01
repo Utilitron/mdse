@@ -64,9 +64,9 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
             DatabaseMetaData metaData = connection.getMetaData();
             
             String namePattern = config.getTableNamePattern() == null ? "%" : config.getTableNamePattern();
-            try (ResultSet resultSet = metaData.getTables(catalogName, schemaName, namePattern, config.getTableTypes())) {
+            try (ResultSet resultSet = metaData.getTables(catalogName, schemaName, namePattern, tableTypes())) {
                 
-                while (resultSet.next()) {
+                while ((config.getMaxTables() == null || tables.size() < config.getMaxTables()) && resultSet.next()) {
                     String tableName = resultSet.getString("TABLE_NAME");
                     String tableSchema = resultSet.getString("TABLE_SCHEM");
                     
@@ -133,8 +133,29 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
 
     private boolean tableExists(DatabaseMetaData metaData, String schema, String table) throws SQLException {
         try (ResultSet rs = metaData.getTables(catalogName, schema, table, null)) {
-            return rs.next();
+            return nextOf(rs, schema, table);
         }
+    }
+    
+    /**
+     * JDBC reads the names as patterns, where an underscore stands for any character. Asked for "user_role",
+     * it also returns "userXrole", so rows of other tables are skipped here.
+     */
+    private static boolean nextOf(ResultSet rs, String schema, String table) throws SQLException {
+        while (rs.next()) {
+            String rowSchema = rs.getString("TABLE_SCHEM");
+            if (table.equalsIgnoreCase(rs.getString("TABLE_NAME"))
+                    && (schema == null || rowSchema == null || schema.equalsIgnoreCase(rowSchema))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    
+    private String[] tableTypes() {
+        String[] types = config.getTableTypes();
+        return config.isIncludeViews() || types == null ? types
+                : Arrays.stream(types).filter(type -> !type.contains("VIEW")).toArray(String[]::new);
     }
 
     private TableSchema buildTableSchema(DatabaseMetaData metaData, String schemaName, String tableName) throws SQLException {
@@ -147,7 +168,7 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
         
         // Get table type and description
         try (ResultSet rs = metaData.getTables(catalogName, schemaName, tableName, null)) {
-            if (rs.next()) {
+            if (nextOf(rs, schemaName, tableName)) {
                 builder.tableType(mapTableType(rs.getString("TABLE_TYPE")));
                 builder.description(rs.getString("REMARKS"));
             }
@@ -187,7 +208,7 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
         List<ColumnSchema> columns = new ArrayList<>();
 
         try (ResultSet rs = metaData.getColumns(catalogName, schemaName, tableName, "%")) {
-            while (rs.next()) {
+            while (nextOf(rs, schemaName, tableName)) {
                 ColumnSchema column = buildColumnSchema(rs);
                 columns.add(column);
             }
@@ -224,7 +245,7 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
                 .ordinalPosition(ordinalPosition)
                 .autoIncrement(autoIncrement)
                 .generated(generated)
-                .javaTypeName(mapJavaTypeName(sqlType));
+                .javaTypeName("uuid".equalsIgnoreCase(dbTypeName) ? UUID.class.getName() : mapJavaTypeName(sqlType));
 
         // Text length constraint
         if (isTextType(sqlType) && columnSize != null) {
@@ -376,18 +397,9 @@ public class JdbcSchemaIntrospector implements SchemaIntrospector {
             }
         }
 
-        // Determine cardinality (simple heuristic: if source table has unique constraint on FK columns)
         List<ForeignKeySchema> foreignKeys = fkBuilders.values().stream()
                 .map(ForeignKeySchema.ForeignKeySchemaBuilder::build)
                 .collect(Collectors.toList());
-
-        // Annotate columns as foreign key (optional)
-        for (ForeignKeySchema fk : foreignKeys) {
-            for (String srcCol : fk.getSourceColumns()) {
-                // We can't modify immutable columns, but we could store a separate map of annotations.
-                // For now, ignore; the relationship is captured in the ForeignKeySchema.
-            }
-        }
 
         return foreignKeys;
     }
