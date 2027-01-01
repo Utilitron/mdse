@@ -75,6 +75,10 @@ Database metadata discovery and registration including:
 
 Writes JPA entity source code from table schemas, and can compile and load it.
 
+### mdse-spring-boot-starter
+
+Sets MDSE up in a Spring Boot application. The other modules don't need Spring.
+
 ### mdse-ui
 
 A table designer in the browser. It is an app of its own, and the other modules don't need it.
@@ -107,9 +111,30 @@ cd mdse
 mvn clean install
 ```
 
-## Using MDSE in a Spring Application
+## Using MDSE in a Spring Boot Application
 
-MDSE opens its own connections from the `DataSource` you give it. To make its work part of Spring transactions, wrap the `DataSource` in a `TransactionAwareDataSourceProxy` first.
+Add the starter. It needs Spring Boot 4 and a database set up with `spring.datasource.*`.
+
+```xml
+<dependency>
+    <groupId>io.github.utilitron</groupId>
+    <artifactId>mdse-spring-boot-starter</artifactId>
+    <version>1.0-SNAPSHOT</version>
+</dependency>
+```
+
+Then inject what you need, such as `DynamicRepository`, `DynamicQueryExecutor`, `SchemaRegistry` or `RecordDependencyChecker`.
+
+* **Tables** are read once at startup, after JPA, Flyway, Liquibase or `schema.sql` has created them. Call `SchemaRegistryLoader.load()` again if the structure changes later.
+* **Transactions:** MDSE's work commits and rolls back with the current Spring transaction.
+* **Your own parts:** define a bean of the same type, such as a `ValidationService`, and the starter uses yours. An `IntrospectionConfig` bean changes what is read from the database.
+* **Several databases:** MDSE uses the `@Primary` `DataSource`. Without one, the starter does nothing.
+
+MDSE can reach every table and column, including password hashes. Never pass a table name from a web request straight to it.
+
+### Without Spring Boot
+
+MDSE opens its own connections from the `DataSource` you give it. In a Spring application, wrap the `DataSource` in a `TransactionAwareDataSourceProxy` to make MDSE's work part of Spring transactions.
 
 ## Requirements
 

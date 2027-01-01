@@ -11,7 +11,7 @@
         <relativePath/>
     </parent>
 
-    <groupId>io.mdse</groupId>
+    <groupId>io.github.utilitron</groupId>
     <artifactId>mdse-parent</artifactId>
     <version>1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
@@ -21,6 +21,7 @@
         <module>mdse-core</module>
         <module>mdse-introspection</module>
         <module>mdse-generation</module>
+        <module>mdse-spring-boot-starter</module>
         <module>mdse-ui</module>
     </modules>
 
@@ -34,18 +35,23 @@
         <dependencies>
             <!-- Inter-module -->
             <dependency>
-                <groupId>io.mdse</groupId>
+                <groupId>io.github.utilitron</groupId>
                 <artifactId>mdse-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.mdse</groupId>
+                <groupId>io.github.utilitron</groupId>
                 <artifactId>mdse-introspection</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.mdse</groupId>
+                <groupId>io.github.utilitron</groupId>
                 <artifactId>mdse-generation</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.utilitron</groupId>
+                <artifactId>mdse-spring-boot-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
