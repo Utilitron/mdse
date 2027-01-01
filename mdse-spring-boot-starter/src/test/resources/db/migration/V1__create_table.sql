@@ -1,0 +1,1 @@
+CREATE TABLE from_flyway (id BIGINT PRIMARY KEY);
